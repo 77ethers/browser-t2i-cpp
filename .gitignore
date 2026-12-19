@@ -1,0 +1,6 @@
+build/
+web/models/base_120m_w8a7.bt2i
+*.o
+*.log
+__pycache__/
+.DS_Store
