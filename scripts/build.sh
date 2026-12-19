@@ -49,4 +49,18 @@ else
   echo "[3/3] Skipping build/train_demo (src/train_demo.cpp not yet created)"
 fi
 
+if [ -f src/convert_sdxs.cpp ]; then
+  echo "[3b/3] Building native build/convert_sdxs & build/test_sdxs..."
+  clang++ -std=c++20 -O3 -march=native -pthread -fno-exceptions -fno-rtti \
+      -Wall -Wextra -Wno-unused-parameter -Wno-unused-function \
+      -Iinclude \
+      src/convert_sdxs.cpp \
+      -o build/convert_sdxs -lm
+  clang++ -std=c++20 -O3 -march=native -pthread -fno-exceptions -fno-rtti \
+      -Wall -Wextra -Wno-unused-parameter -Wno-unused-function \
+      -Iinclude \
+      src/test_sdxs.cpp \
+      -o build/test_sdxs -lm
+fi
+
 echo "Build complete."

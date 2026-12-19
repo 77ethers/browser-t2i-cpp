@@ -5,6 +5,7 @@
 #include "bt2i/quant.hpp"
 #include "bt2i/kernels.hpp"
 #include "bt2i/pipeline.hpp"
+#include "bt2i/sdxs.hpp"
 
 #define BT2I_EXPORT __attribute__((visibility("default"), used))
 
@@ -18,6 +19,7 @@ double bt2i_host_now_us();
 static bt2i::ThreadPool g_pool;
 static bt2i::Arena g_arena;
 static bt2i::Pipeline g_pipe;
+static bt2i::SdxsPipeline g_sdxs;
 static bt2i::StageProfile g_last_profile;
 
 // Static memory layout right above __heap_base:
@@ -116,6 +118,37 @@ BT2I_EXPORT uint32_t bt2i_get_profile_ptr() {
 
 BT2I_EXPORT uint32_t bt2i_get_profile_size() {
     return static_cast<uint32_t>(sizeof(bt2i::StageProfile));
+}
+
+// =============================================================================
+// SDXS-512-DreamShaper 1-Step Open-Vocabulary Exports
+// =============================================================================
+BT2I_EXPORT uint32_t bt2i_sdxs_load_clip(uint32_t ptr, uint32_t size) {
+    return g_sdxs.clip.load_from_memory(reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(ptr)), size) ? 1u : 0u;
+}
+
+BT2I_EXPORT uint32_t bt2i_sdxs_load_unet(uint32_t ptr, uint32_t size) {
+    return g_sdxs.unet.load_from_memory(reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(ptr)), size) ? 1u : 0u;
+}
+
+BT2I_EXPORT uint32_t bt2i_sdxs_load_taesd(uint32_t ptr, uint32_t size) {
+    return g_sdxs.taesd.load_from_memory(reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(ptr)), size) ? 1u : 0u;
+}
+
+BT2I_EXPORT uint32_t bt2i_sdxs_ready() {
+    return g_sdxs.all_loaded() ? 1u : 0u;
+}
+
+BT2I_EXPORT uint32_t bt2i_sdxs_generate(
+    uint32_t prompt_ptr,
+    uint32_t seed_lo,
+    uint32_t seed_hi,
+    uint32_t out_rgba_ptr)
+{
+    const char* prompt = reinterpret_cast<const char*>(static_cast<uintptr_t>(prompt_ptr));
+    uint8_t* out_rgba = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(out_rgba_ptr));
+    uint64_t seed = static_cast<uint64_t>(seed_lo) | (static_cast<uint64_t>(seed_hi) << 32);
+    return g_sdxs.generate(prompt, seed, out_rgba, g_arena, &g_pool, &g_last_profile, &bt2i_host_now_us) ? 1u : 0u;
 }
 
 // =============================================================================

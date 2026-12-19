@@ -176,6 +176,21 @@ struct ModelWriter {
         blobs.push_back(std::move(blob));
     }
 
+    void add_bytes(const char* name, const uint8_t* data, size_t nbytes) {
+        std::vector<uint8_t> blob;
+        append_aligned(blob, data, nbytes);
+        TensorEntry e{};
+        e.name_hash = fnv1a_64(name);
+        e.byte_size = blob.size();
+        e.dtype = static_cast<uint32_t>(DType::BYTES);
+        e.ndims = 1;
+        e.dims[0] = static_cast<uint32_t>(nbytes);
+        e.dims[1] = 1; e.dims[2] = 1; e.dims[3] = 1;
+        e.flags = 0;
+        entries.push_back(e);
+        blobs.push_back(std::move(blob));
+    }
+
     bool write_to_file(const char* path) {
         size_t hdr_bytes = align_up(sizeof(FileHeader) + sizeof(ModelConfig), 64);
         size_t table_off = hdr_bytes;

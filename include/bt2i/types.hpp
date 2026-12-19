@@ -108,6 +108,7 @@ struct StageProfile {
 constexpr uint32_t FEAT_SUBLN         = 1u << 0; // Pre-output RMSNorm (sa_o, ca_o, down)
 constexpr uint32_t FEAT_MEANFLOW      = 1u << 1; // Interval dt=(t-r) conditioning (dit.r_fc)
 constexpr uint32_t FEAT_TIMESTEP_CLIP = 1u << 2; // 2-bucket timestep activation clip (dit.act_clips)
+constexpr uint32_t FEAT_SDXS          = 1u << 3; // SDXS-512-DreamShaper (CLIP-L + pruned UNet + TAESD)
 
 struct ModelConfig {
     uint32_t magic_cfg;       // 0x42324943 "B2IC"

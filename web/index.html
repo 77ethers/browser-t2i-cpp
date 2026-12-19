@@ -50,12 +50,28 @@
       display: flex; flex-direction: column; gap: 14px;
     }
     .card h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
-    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--bg); padding: 4px; border-radius: 8px; border: 1px solid var(--border); }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; background: var(--bg); padding: 4px; border-radius: 8px; border: 1px solid var(--border); }
     .tab {
-      border: 0; background: transparent; color: var(--muted); padding: 8px 10px; border-radius: 6px;
-      font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.15s;
+      border: 0; background: transparent; color: var(--muted); padding: 8px 8px; border-radius: 6px;
+      font-size: 11px; font-weight: 600; cursor: pointer; transition: 0.15s; white-space: nowrap;
     }
     .tab.active { background: var(--surface-2); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+    .sdxs-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(14, 165, 233, 0.08); font-size: 11px; color: var(--text);
+    }
+    .sdxs-banner button {
+      flex-shrink: 0; background: var(--accent); color: #06131f; border: 0; border-radius: 6px;
+      padding: 5px 9px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .prog-wrap {
+      display: none; flex-direction: column; gap: 6px; padding: 10px;
+      border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2);
+    }
+    .prog-bar { height: 8px; width: 100%; border-radius: 999px; background: var(--bg); overflow: hidden; border: 1px solid var(--border); }
+    .prog-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #0ea5e9, #38bdf8); transition: width 0.1s linear; }
+    .prog-text { font-family: var(--mono); font-size: 11px; color: var(--muted); line-height: 1.4; }
 
     label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
     textarea, select, input[type="number"] {
@@ -139,8 +155,19 @@
     <section class="card">
       <h2>Engine Controls</h2>
       <div class="tabs">
-        <button id="tabScene" class="tab active">Scene-Micro (Trained)</button>
-        <button id="tabBase" class="tab">Base-120M (512×512)</button>
+        <button id="tabScene" class="tab active">Scene-Micro</button>
+        <button id="tabSdxs" class="tab">SDXS-512 (Real)</button>
+        <button id="tabBase" class="tab">Base-120M</button>
+      </div>
+
+      <div id="sdxsBanner" class="sdxs-banner">
+        <span>Want real open-vocabulary 512×512 images?</span>
+        <button id="sdxsBannerBtn" type="button">Switch to SDXS-512</button>
+      </div>
+
+      <div id="sdxsProgressWrap" class="prog-wrap">
+        <div class="prog-bar"><div id="sdxsProgFill" class="prog-fill"></div></div>
+        <div id="sdxsProgText" class="prog-text">Ready to stream SDXS-512 W8A7+FWHT weights (~424 MB, cached in OPFS after first download)</div>
       </div>
 
       <label>
@@ -213,6 +240,14 @@
         <button class="preset" data-p="purple twilight bright sun center desert dunes lighthouse">twilight + dunes</button>
         <button class="preset" data-p="golden dawn white moon left dark ocean lighthouse">dawn + lighthouse</button>
         <button class="preset" data-p="blue sky bright sun right green hills red house">blue sky + house</button>
+      </div>
+      <div id="sdxsPresets" class="presets" style="display:none;">
+        <button class="preset sdxs-p" data-p="stars in sky bright dark ocean">stars + dark ocean</button>
+        <button class="preset sdxs-p" data-p="a close-up picture of an old man standing in the rain">old man in rain</button>
+        <button class="preset sdxs-p" data-p="a red fox sitting in fresh white snow, photorealistic">red fox in snow</button>
+        <button class="preset sdxs-p" data-p="cyberpunk neon street in rain at night, reflections">cyberpunk rain street</button>
+        <button class="preset sdxs-p" data-p="a golden retriever puppy sitting in sunlit autumn leaves">puppy in autumn</button>
+        <button id="randSeedBtn" type="button" class="preset" style="color:var(--text);border-color:var(--border);">🎲 Random Seed</button>
       </div>
       <div id="vocabHint" style="font-size:11px;line-height:1.45;color:var(--muted);font-family:var(--mono);">
         Trained combos (720): sky (blue sky, sunset sky, night sky, purple twilight, golden dawn) · celestial (bright sun, white moon, golden star) at left/center/right · terrain (dark ocean, green hills, snowy mountains, desert dunes) · object (pine tree, red house, sailboat, lighthouse)
@@ -292,7 +327,11 @@
 
     const $ = (id) => document.getElementById(id);
     const engine = new BT2IEngine();
-    let mode = 'scene'; // 'scene' | 'base'
+    const params = new URLSearchParams(location.search);
+    const SDXS_BASE_URL = params.get('local_sdxs') === '1'
+      ? './models/sdxs'
+      : 'https://huggingface.co/77ethers/bt2i-sdxs-512-dreamshaper/resolve/main';
+    let mode = 'scene'; // 'scene' | 'sdxs' | 'base'
 
     function log(msg) {
       const box = $('logBox');
@@ -334,6 +373,34 @@
     }
 
     async function ensureModelLoaded() {
+      if (mode === 'sdxs') {
+        if (engine.sdxsLoaded) return null;
+        $('genBtn').disabled = true;
+        $('genBtn').textContent = 'Streaming SDXS-512 (~424 MB)...';
+        $('sdxsProgressWrap').style.display = 'flex';
+        $('sdxsProgFill').style.width = '0%';
+        $('sdxsProgText').textContent = 'Connecting to Hugging Face Hub (cached locally in OPFS after first download)...';
+        const info = await engine.loadSdxsModels(
+          SDXS_BASE_URL,
+          (p) => {
+            const pct = p.overallTotal > 0 ? Math.min(100, (100 * p.overallLoaded) / p.overallTotal) : 0;
+            $('sdxsProgFill').style.width = `${pct.toFixed(1)}%`;
+            const src = p.cached ? 'OPFS cache' : 'HF CDN';
+            $('sdxsProgText').textContent = `${src}: ${p.file} (${(p.overallLoaded / 1048576).toFixed(1)} / ${(p.overallTotal / 1048576).toFixed(1)} MB · ${pct.toFixed(0)}%)`;
+          },
+          log
+        );
+        $('sdxsProgFill').style.width = '100%';
+        $('sdxsProgText').textContent = info.cachedCount === 3
+          ? `Ready from local OPFS cache (${(info.totalBytes / 1048576).toFixed(1)} MB in ${(info.loadMs / 1000).toFixed(1)} s)`
+          : `Ready & cached in OPFS (${(info.totalBytes / 1048576).toFixed(1)} MB in ${(info.loadMs / 1000).toFixed(1)} s)`;
+        $('kpiSize').textContent = `${(info.totalBytes / 1048576).toFixed(1)} MB`;
+        $('kpiModel').textContent = `sdxs-512 (W8A7+FWHT${info.cachedCount === 3 ? ' · OPFS' : ''})`;
+        $('kpiLoad').textContent = `load ${(info.loadMs / 1000).toFixed(2)} s`;
+        log(`SDXS-512 ready: ${(info.totalBytes / 1048576).toFixed(2)} MB in ${(info.loadMs / 1000).toFixed(2)} s (${info.cachedCount}/3 OPFS hits)`);
+        return info;
+      }
+
       const prec = $('precisionSel').value;
       const file = modelFileFor(mode, prec);
       if (engine.loadedModel === file) return null;
@@ -359,6 +426,12 @@
       $('kpiMacs').textContent = `${gmac.toFixed(2)} GMACs (${(gmac * 2).toFixed(1)} GOPs)`;
       $('kpiRam').textContent = `${(prof.peak_arena_bytes / 1048576).toFixed(2)} MB`;
 
+      const sdxsLabels = {
+        1: 'CLIP-ViT-L/14 (BPE + 12L)',
+        7: 'SDXS Pruned UNet (1-Step W8A7+FWHT)',
+        9: 'TAESD Decoder (512×512 Strip-Tiled)',
+      };
+
       const fb = $('flamebar');
       const tb = $('stageBody');
       fb.innerHTML = ''; tb.innerHTML = '';
@@ -371,23 +444,29 @@
           seg.className = 'flame-seg';
           seg.style.width = `${pct}%`;
           seg.style.background = STAGE_COLORS[i];
-          seg.title = `${STAGE_NAMES[i]}: ${ms.toFixed(2)} ms (${pct.toFixed(1)}%)`;
+          const label = (mode === 'sdxs' && sdxsLabels[i]) ? sdxsLabels[i] : STAGE_NAMES[i];
+          seg.title = `${label}: ${ms.toFixed(2)} ms (${pct.toFixed(1)}%)`;
           fb.appendChild(seg);
         }
         if (ms < 0.01 && prof.macs[i] === 0) continue;
         const sg = prof.macs[i] / 1e9;
         const sRate = ms > 0 ? sg / (ms / 1000) : 0;
+        const label = (mode === 'sdxs' && sdxsLabels[i]) ? sdxsLabels[i] : STAGE_NAMES[i];
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td><span class="dot" style="background:${STAGE_COLORS[i]}"></span>${STAGE_NAMES[i]}</td>
+          <td><span class="dot" style="background:${STAGE_COLORS[i]}"></span>${label}</td>
           <td class="num">${ms.toFixed(2)}</td>
           <td class="num">${pct.toFixed(1)}%</td>
           <td class="num">${sg.toFixed(3)}</td>
           <td class="num">${sg > 0 ? sRate.toFixed(1) : '—'}</td>`;
         tb.appendChild(tr);
       }
-      const note = mode === 'base' ? ' · untrained synthetic benchmark weights' : ' · trained pure C++20 (Wave 2.1 MeanFlow + SVDQuant8)';
-      $('canvasCap').textContent = `${modelName} · ${prof.output_w}×${prof.output_h} (${prof.latent_w}×${prof.latent_h} latent) · ${prof.threads_used} thread(s)${note}`;
+      if (mode === 'sdxs') {
+        $('canvasCap').textContent = 'SDXS-512-DreamShaper · 512×512 (64×64 latent) · W8A7+FWHT · 1-step open-vocabulary CPU Wasm';
+      } else {
+        const note = mode === 'base' ? ' · untrained synthetic benchmark weights' : ' · trained pure C++20 (Wave 2.1 MeanFlow + SVDQuant8)';
+        $('canvasCap').textContent = `${modelName} · ${prof.output_w}×${prof.output_h} (${prof.latent_w}×${prof.latent_h} latent) · ${prof.threads_used} thread(s)${note}`;
+      }
     }
 
     const SCENE_SLOTS = {
@@ -464,22 +543,29 @@
       try {
         await ensureModelLoaded();
         $('genBtn').disabled = true;
-        $('genBtn').textContent = 'Generating on CPU Wasm...';
+        $('genBtn').textContent = mode === 'sdxs' ? 'Generating 512×512 on CPU Wasm...' : 'Generating on CPU Wasm...';
         const prompt = resolveScenePrompt();
         const threads = Number($('threadSel').value);
         const steps = Number($('stepsSel').value);
         const seed = Number($('seedInput').value) || 42;
-        const flags = mode === 'scene' ? 8 : 0;
-        const guidance = mode === 'scene' ? 1.0 : 5.0;
 
-        const res = await engine.generate({ prompt, steps, cfgPasses: 1, guidance, seed, threads, flags });
+        let res, modelLabel;
+        if (mode === 'sdxs') {
+          res = await engine.generateSdxs({ prompt, seed, threads });
+          modelLabel = 'sdxs-512-dreamshaper';
+        } else {
+          const flags = mode === 'scene' ? 8 : 0;
+          const guidance = mode === 'scene' ? 1.0 : 5.0;
+          res = await engine.generate({ prompt, steps, cfgPasses: 1, guidance, seed, threads, flags });
+          modelLabel = engine.loadedModel;
+        }
         const canvas = $('outCanvas');
         canvas.width = res.w; canvas.height = res.h;
         canvas.className = res.w >= 256 ? 'smooth' : '';
         const ctx = canvas.getContext('2d');
         ctx.putImageData(new ImageData(res.rgba, res.w, res.h), 0, 0);
-        renderProfile(res.prof, engine.loadedModel);
-        window.__lastBt2iResult = { model: engine.loadedModel, w: res.w, h: res.h, total_us: res.prof.total_us, peak_arena_bytes: res.prof.peak_arena_bytes, threads: res.prof.threads_used, wasm: engine.wasmFile, prompt };
+        renderProfile(res.prof, modelLabel);
+        window.__lastBt2iResult = { model: modelLabel, w: res.w, h: res.h, total_us: res.prof.total_us, peak_arena_bytes: res.prof.peak_arena_bytes, threads: res.prof.threads_used, wasm: engine.wasmFile, prompt };
         log(`Generated ${res.w}×${res.h} in ${(res.prof.total_us / 1000).toFixed(1)} ms (${res.prof.threads_used}T, seed=${seed}) — "${prompt}"`);
       } catch (e) {
         log(`ERROR: ${e.message}`);
@@ -491,6 +577,7 @@
     }
 
     async function runCompare() {
+      if (mode === 'sdxs') return;
       if (mode !== 'scene') {
         if (location.hostname.endsWith('github.io')) {
           return runGenerate();
@@ -532,30 +619,72 @@
       applySlotsAndGenerate();
     }
 
-    $('tabScene').onclick = () => {
+    function setActiveTab(target) {
+      $('tabScene').classList.toggle('active', target === 'scene');
+      $('tabSdxs').classList.toggle('active', target === 'sdxs');
+      $('tabBase').classList.toggle('active', target === 'base');
+    }
+
+    function activateSceneTab() {
       mode = 'scene';
-      $('tabScene').classList.add('active'); $('tabBase').classList.remove('active');
+      setActiveTab('scene');
+      $('sdxsBanner').style.display = 'flex';
+      $('sdxsProgressWrap').style.display = 'none';
       $('presetWrap').style.display = 'flex';
+      $('sdxsPresets').style.display = 'none';
       $('vocabHint').style.display = 'block';
       $('slotBuilder').style.display = 'flex';
       $('smartMapRow').style.display = 'flex';
-      $('stepsSel').value = '2';
+      $('stepsSel').innerHTML = `
+        <option value="1">1 Step (MeanFlow)</option>
+        <option value="2" selected>2 Steps (MeanFlow)</option>`;
+      $('stepsSel').disabled = false;
       $('precisionSel').innerHTML = `
         <option value="fp32">FP32 SIMD128</option>
         <option value="w8a7">W8A7 Relaxed Dot</option>
         <option value="ternary" selected>1.58-bit Ternary LUT</option>`;
+      $('precisionSel').disabled = false;
       $('compareBtn').disabled = false;
       $('compareBtn').textContent = 'Compare FP32 vs W8A7 vs Ternary';
       runGenerate();
-    };
-    $('tabBase').onclick = () => {
-      mode = 'base';
-      $('tabBase').classList.add('active'); $('tabScene').classList.remove('active');
+    }
+
+    function activateSdxsTab() {
+      mode = 'sdxs';
+      setActiveTab('sdxs');
+      $('sdxsBanner').style.display = 'none';
+      $('sdxsProgressWrap').style.display = 'flex';
       $('presetWrap').style.display = 'none';
+      $('sdxsPresets').style.display = 'flex';
       $('vocabHint').style.display = 'none';
       $('slotBuilder').style.display = 'none';
       $('smartMapRow').style.display = 'none';
-      $('stepsSel').value = '1';
+      if (!$('promptInput').value.trim() || $('promptInput').value.includes('sunset sky bright sun')) {
+        $('promptInput').value = 'stars in sky bright dark ocean';
+      }
+      $('stepsSel').innerHTML = `<option value="1" selected>1 Step (SDXS Distilled)</option>`;
+      $('stepsSel').disabled = true;
+      $('precisionSel').innerHTML = `<option value="w8a7_fwht" selected>W8A7+FWHT + TAESD FP32</option>`;
+      $('precisionSel').disabled = true;
+      $('compareBtn').disabled = true;
+      $('compareBtn').textContent = '424 MB Cached in OPFS';
+      runGenerate();
+    }
+
+    function activateBaseTab() {
+      mode = 'base';
+      setActiveTab('base');
+      $('sdxsBanner').style.display = 'flex';
+      $('sdxsProgressWrap').style.display = 'none';
+      $('presetWrap').style.display = 'none';
+      $('sdxsPresets').style.display = 'none';
+      $('vocabHint').style.display = 'none';
+      $('slotBuilder').style.display = 'none';
+      $('smartMapRow').style.display = 'none';
+      $('stepsSel').innerHTML = `
+        <option value="1" selected>1 Step (MeanFlow)</option>
+        <option value="2">2 Steps (MeanFlow)</option>`;
+      $('stepsSel').disabled = false;
       $('promptInput').value = 'a serene mountain lake at golden sunset';
       const onPages = location.hostname.endsWith('github.io');
       $('precisionSel').innerHTML = onPages
@@ -563,18 +692,28 @@
            <option value="ternary" selected>1.58-bit Ternary LUT (49 MB)</option>`
         : `<option value="w8a7">W8A7 Relaxed Dot (148 MB)</option>
            <option value="ternary" selected>1.58-bit Ternary LUT (49 MB)</option>`;
+      $('precisionSel').disabled = false;
       $('compareBtn').disabled = onPages;
       $('compareBtn').textContent = onPages ? 'Ternary Hosted (49 MB)' : 'Switch W8A7 / Ternary & Run';
       runGenerate();
-    };
+    }
+
+    $('tabScene').onclick = activateSceneTab;
+    $('tabSdxs').onclick = activateSdxsTab;
+    $('sdxsBannerBtn').onclick = activateSdxsTab;
+    $('tabBase').onclick = activateBaseTab;
     document.querySelectorAll('.preset').forEach(btn => {
-      if (btn.id === 'randBtn') return;
+      if (btn.id === 'randBtn' || btn.id === 'randSeedBtn') return;
       btn.onclick = () => { $('promptInput').value = btn.dataset.p; resolveScenePrompt(); runGenerate(); };
     });
     ['slotSky', 'slotCel', 'slotPos', 'slotTer', 'slotObj'].forEach(id => {
       $(id).onchange = applySlotsAndGenerate;
     });
     $('randBtn').onclick = pickRandomScene;
+    $('randSeedBtn').onclick = () => {
+      $('seedInput').value = String(1 + Math.floor(Math.random() * 99999));
+      if (engine.module) runGenerate();
+    };
     $('smartMapChk').onchange = () => { resolveScenePrompt(); if (engine.module) runGenerate(); };
     $('promptInput').addEventListener('input', () => { if (mode === 'scene') resolveScenePrompt(); });
     $('promptInput').addEventListener('keydown', (e) => {
@@ -651,6 +790,9 @@
     (async () => {
       try {
         if (await maybeEnableCoiServiceWorker()) return;
+        if (window.crossOriginIsolated && 'serviceWorker' in navigator) {
+          navigator.serviceWorker.getRegistration?.().then((r) => r?.update()).catch(() => {});
+        }
         await engine.init(log);
         updateBadges();
         $('genBtn').disabled = false;
@@ -658,7 +800,11 @@
         $('downloadBtn').disabled = false;
         $('genBtn').textContent = 'Generate on CPU (Wasm)';
         window.__bt2iReady = true;
-        await runGenerate();
+        if (params.get('model') === 'sdxs') {
+          activateSdxsTab();
+        } else {
+          await runGenerate();
+        }
       } catch (e) {
         log(`INIT ERROR: ${e.message}`);
         console.error(e);

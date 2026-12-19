@@ -1328,16 +1328,17 @@ inline void attention_flash_tiled_f32(
     const uint32_t total_jobs = n_heads * q_tiles;
 
     auto run_job = [&](uint32_t, uint32_t j_begin, uint32_t j_end) {
-        // L1-resident scratch (for head_dim <= 128: acc<=8KB, kv<=16KB)
-        float acc_all[Br * 128u];
+        // L1-resident scratch (for head_dim <= 160: supports SDXS C=1280, 8 heads x 160)
+        constexpr uint32_t MAX_FAST_HD = 160u;
+        float acc_all[Br * MAX_FAST_HD];
         float m_all[Br], l_all[Br];
-        float k_tile[Bc * 128u];
-        float v_tile[Bc * 128u];
+        float k_tile[Bc * MAX_FAST_HD];
+        float v_tile[Bc * MAX_FAST_HD];
         float scores[Bc];
         float probs[Bc];
 
-        // Fallback if head_dim > 128
-        if (BT2I_UNLIKELY(head_dim > 128u)) {
+        // Fallback if head_dim > 160
+        if (BT2I_UNLIKELY(head_dim > MAX_FAST_HD)) {
             float acc_buf[256];
             for (uint32_t job = j_begin; job < j_end; ++job) {
                 uint32_t h = job / q_tiles, qt = job % q_tiles;
