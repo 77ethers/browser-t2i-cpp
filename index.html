@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>bt2i — Zero-Dependency C++20 / Wasm CPU Text-to-Image Engine</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --surface: #121722;
+      --surface-2: #181f2e;
+      --border: #252f45;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --green: #4ade80;
+      --amber: #facc15;
+      --rose: #fb7185;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: var(--sans); background: var(--bg); color: var(--text);
+      min-height: 100vh; display: flex; flex-direction: column;
+    }
+    header {
+      padding: 14px 24px; border-bottom: 1px solid var(--border); background: var(--surface);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 18px; letter-spacing: -0.02em; font-weight: 700; }
+    .brand span { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; font-family: var(--mono); font-size: 11px; }
+    .badge {
+      padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+    }
+    .badge.ok { border-color: rgba(74, 222, 128, 0.45); color: var(--green); }
+    .badge.warn { border-color: rgba(250, 204, 21, 0.45); color: var(--amber); }
+
+    main {
+      max-width: 1180px; width: 100%; margin: 0 auto; padding: 24px;
+      display: grid; grid-template-columns: 380px 1fr; gap: 24px; flex: 1;
+    }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .card h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--bg); padding: 4px; border-radius: 8px; border: 1px solid var(--border); }
+    .tab {
+      border: 0; background: transparent; color: var(--muted); padding: 8px 10px; border-radius: 6px;
+      font-size: 12px; font-weight: 600; cursor: pointer; transition: 0.15s;
+    }
+    .tab.active { background: var(--surface-2); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+
+    label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+    textarea, select, input[type="number"] {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px; color: var(--text);
+      padding: 9px 11px; font-family: var(--mono); font-size: 12px; outline: none;
+    }
+    textarea:focus, select:focus, input:focus { border-color: var(--accent); }
+    textarea { resize: vertical; min-height: 62px; line-height: 1.4; }
+    .presets { display: flex; flex-wrap: wrap; gap: 6px; }
+    .preset {
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+      border-radius: 6px; padding: 4px 8px; font-size: 11px; cursor: pointer; font-family: var(--mono);
+    }
+    .preset:hover { color: var(--text); border-color: var(--accent); }
+
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    button.primary {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #fff; border: 0;
+      border-radius: 8px; padding: 11px 16px; font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    button.primary:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.secondary {
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    button.secondary:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .stage-box {
+      display: grid; grid-template-columns: 1fr; gap: 16px;
+    }
+    .canvas-wrap {
+      background: #070a0f; border: 1px solid var(--border); border-radius: 10px; padding: 16px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 360px;
+    }
+    canvas {
+      border-radius: 6px; border: 1px solid var(--border); background: #000;
+      image-rendering: pixelated; max-width: 100%; width: 320px; height: 320px;
+    }
+    canvas.smooth { image-rendering: auto; }
+    .canvas-cap { font-family: var(--mono); font-size: 11px; color: var(--muted); text-align: center; }
+
+    .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    @media (max-width: 600px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+    .kpi { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+    .kpi .k { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+    .kpi .v { font-size: 18px; font-weight: 700; font-family: var(--mono); margin-top: 3px; color: var(--text); }
+    .kpi .s { font-size: 10px; color: var(--muted); font-family: var(--mono); }
+
+    .flamebar {
+      height: 22px; width: 100%; border-radius: 6px; overflow: hidden; display: flex;
+      background: var(--bg); border: 1px solid var(--border);
+    }
+    .flame-seg { height: 100%; min-width: 1px; transition: width 0.2s; }
+    .stage-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11px; }
+    .stage-table th, .stage-table td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    .stage-table th { color: var(--muted); font-weight: 600; }
+    .stage-table td.num { text-align: right; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+    .log {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 10px; font-family: var(--mono); font-size: 11px; color: var(--muted);
+      max-height: 92px; overflow-y: auto; line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>bt2i — Browser CPU Text-to-Image Engine</h1>
+      <span>Freestanding C++20 · Wasm SIMD128 · Relaxed SIMD · Atomics</span>
+    </div>
+    <div class="badges">
+      <span id="badgeIso" class="badge">checking COOP/COEP...</span>
+      <span id="badgeSab" class="badge">SharedArrayBuffer...</span>
+      <span id="badgeWasm" class="badge">bt2i.wasm...</span>
+      <span id="badgeThreads" class="badge">Threads...</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>Engine Controls</h2>
+      <div class="tabs">
+        <button id="tabScene" class="tab active">Scene-Micro (Trained)</button>
+        <button id="tabBase" class="tab">Base-120M (512×512)</button>
+      </div>
+
+      <label>
+        Prompt
+        <textarea id="promptInput">sunset sky bright sun left dark ocean sailboat</textarea>
+      </label>
+
+      <div id="presetWrap" class="presets">
+        <button class="preset" data-p="sunset sky bright sun left dark ocean sailboat">sunset + sailboat</button>
+        <button class="preset" data-p="night sky white moon right green hills pine tree">night + moon + pine</button>
+        <button class="preset" data-p="blue sky golden star center snowy mountains red house">star + mountains + house</button>
+        <button class="preset" data-p="purple twilight bright sun center desert dunes lighthouse">twilight + dunes</button>
+        <button class="preset" data-p="golden dawn white moon left dark ocean lighthouse">dawn + lighthouse</button>
+        <button class="preset" data-p="blue sky bright sun right green hills red house">blue sky + house</button>
+      </div>
+      <div id="vocabHint" style="font-size:11px;line-height:1.45;color:var(--muted);font-family:var(--mono);">
+        Trained combos (720): sky (blue sky, sunset sky, night sky, purple twilight, golden dawn) · celestial (bright sun, white moon, golden star) at left/center/right · terrain (dark ocean, green hills, snowy mountains, desert dunes) · object (pine tree, red house, sailboat, lighthouse)
+      </div>
+
+      <div class="row2">
+        <label>
+          Precision / Kernel Tier
+          <select id="precisionSel">
+            <option value="fp32">FP32 SIMD128</option>
+            <option value="w8a7">W8A7 Relaxed Dot</option>
+            <option value="ternary" selected>1.58-bit Ternary LUT</option>
+          </select>
+        </label>
+        <label>
+          CPU Threads (Workers)
+          <select id="threadSel">
+            <option value="1">1 Thread</option>
+            <option value="2">2 Threads</option>
+            <option value="4" selected>4 Threads</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="row2">
+        <label>
+          Flow Steps (CFG-Folded)
+          <select id="stepsSel">
+            <option value="1">1 Step (MeanFlow)</option>
+            <option value="2" selected>2 Steps (MeanFlow)</option>
+          </select>
+        </label>
+        <label>
+          Noise Seed
+          <input id="seedInput" type="number" value="42" min="0" max="999999" />
+        </label>
+      </div>
+
+      <button id="genBtn" class="primary" disabled>Initializing Wasm Pool...</button>
+      <div class="row2">
+        <button id="compareBtn" class="secondary" disabled>Compare FP32 vs W8A7 vs Ternary</button>
+        <button id="downloadBtn" class="secondary" disabled>Download PNG</button>
+      </div>
+      <div id="logBox" class="log"></div>
+    </section>
+
+    <section class="stage-box">
+      <div class="card">
+        <div class="kpis">
+          <div class="kpi"><div class="k">Total Latency</div><div id="kpiMs" class="v">—</div><div id="kpiSteps" class="s">awaiting run</div></div>
+          <div class="kpi"><div class="k">Throughput</div><div id="kpiGmacs" class="v">—</div><div id="kpiMacs" class="s">— GMACs</div></div>
+          <div class="kpi"><div class="k">Peak Arena RAM</div><div id="kpiRam" class="v">—</div><div id="kpiLoad" class="s">load — ms</div></div>
+          <div class="kpi"><div class="k">Model Payload</div><div id="kpiSize" class="v">—</div><div id="kpiModel" class="s">—</div></div>
+        </div>
+
+        <div class="canvas-wrap">
+          <canvas id="outCanvas" width="64" height="64"></canvas>
+          <div id="canvasCap" class="canvas-cap">Zero-copy CPU WebAssembly output canvas</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Per-Stage Latency Waterfall</h2>
+        <div id="flamebar" class="flamebar"></div>
+        <table class="stage-table">
+          <thead>
+            <tr><th>Stage</th><th class="num">Time (ms)</th><th class="num">Share</th><th class="num">GMACs</th><th class="num">GMAC/s</th></tr>
+          </thead>
+          <tbody id="stageBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { BT2IEngine, STAGE_NAMES, STAGE_COLORS } from './engine.js';
+
+    const $ = (id) => document.getElementById(id);
+    const engine = new BT2IEngine();
+    let mode = 'scene'; // 'scene' | 'base'
+
+    function log(msg) {
+      const box = $('logBox');
+      const div = document.createElement('div');
+      div.textContent = `[${(performance.now() / 1000).toFixed(2)}s] ${msg}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function updateBadges() {
+      const iso = $('badgeIso');
+      iso.textContent = `crossOriginIsolated: ${window.crossOriginIsolated}`;
+      iso.className = `badge ${window.crossOriginIsolated ? 'ok' : 'warn'}`;
+
+      const sab = $('badgeSab');
+      const hasSab = typeof SharedArrayBuffer !== 'undefined';
+      sab.textContent = `SharedArrayBuffer: ${hasSab ? 'ON' : 'OFF'}`;
+      sab.className = `badge ${hasSab ? 'ok' : 'warn'}`;
+
+      $('badgeWasm').textContent = `${engine.wasmFile}: ${(engine.wasmBytes / 1024).toFixed(1)} KB`;
+      $('badgeWasm').className = 'badge ok';
+      $('badgeThreads').textContent = engine.isSharedMode
+        ? `Workers: ${engine.maxThreads}`
+        : `1T Fallback (SIMD128)`;
+      $('badgeThreads').className = `badge ${engine.isSharedMode ? 'ok' : 'warn'}`;
+
+      const thSel = $('threadSel');
+      for (const opt of thSel.options) {
+        opt.disabled = Number(opt.value) > engine.maxThreads;
+      }
+      if (Number(thSel.value) > engine.maxThreads) {
+        thSel.value = String(engine.maxThreads);
+      }
+    }
+
+    function modelFileFor(curMode, prec) {
+      if (curMode === 'scene') return `scene_micro_${prec}.bt2i`;
+      return prec === 'w8a7' ? 'base_120m_w8a7.bt2i' : 'base_120m_ternary.bt2i';
+    }
+
+    async function ensureModelLoaded() {
+      const prec = $('precisionSel').value;
+      const file = modelFileFor(mode, prec);
+      if (engine.loadedModel === file) return null;
+      $('genBtn').disabled = true;
+      $('genBtn').textContent = `Loading ${file}...`;
+      const info = await engine.loadModel(file, log);
+      $('kpiSize').textContent = info.size >= 1048576
+        ? `${(info.size / 1048576).toFixed(2)} MB`
+        : `${(info.size / 1024).toFixed(1)} KB`;
+      $('kpiModel').textContent = `${info.modelName}${info.cached ? ' (OPFS)' : ''}`;
+      $('kpiLoad').textContent = `load ${info.loadMs.toFixed(2)} ms`;
+      log(`Loaded ${info.modelName} zero-copy in ${info.loadMs.toFixed(2)} ms (${info.w}x${info.h})`);
+      return info;
+    }
+
+    function renderProfile(prof, modelName) {
+      const totalMs = prof.total_us / 1000;
+      const gmac = prof.total_macs / 1e9;
+      const gmacs = totalMs > 0 ? gmac / (totalMs / 1000) : 0;
+      $('kpiMs').textContent = `${totalMs.toFixed(1)} ms`;
+      $('kpiSteps').textContent = `${prof.steps_run} step × ${prof.cfg_passes} CFG · ${prof.threads_used}T`;
+      $('kpiGmacs').textContent = `${gmacs.toFixed(2)} GMAC/s`;
+      $('kpiMacs').textContent = `${gmac.toFixed(2)} GMACs (${(gmac * 2).toFixed(1)} GOPs)`;
+      $('kpiRam').textContent = `${(prof.peak_arena_bytes / 1048576).toFixed(2)} MB`;
+
+      const fb = $('flamebar');
+      const tb = $('stageBody');
+      fb.innerHTML = ''; tb.innerHTML = '';
+      for (let i = 0; i < STAGE_NAMES.length; i++) {
+        const us = prof.time_us[i];
+        const ms = us / 1000;
+        const pct = prof.total_us > 0 ? (100 * us / prof.total_us) : 0;
+        if (pct > 0.3) {
+          const seg = document.createElement('div');
+          seg.className = 'flame-seg';
+          seg.style.width = `${pct}%`;
+          seg.style.background = STAGE_COLORS[i];
+          seg.title = `${STAGE_NAMES[i]}: ${ms.toFixed(2)} ms (${pct.toFixed(1)}%)`;
+          fb.appendChild(seg);
+        }
+        if (ms < 0.01 && prof.macs[i] === 0) continue;
+        const sg = prof.macs[i] / 1e9;
+        const sRate = ms > 0 ? sg / (ms / 1000) : 0;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><span class="dot" style="background:${STAGE_COLORS[i]}"></span>${STAGE_NAMES[i]}</td>
+          <td class="num">${ms.toFixed(2)}</td>
+          <td class="num">${pct.toFixed(1)}%</td>
+          <td class="num">${sg.toFixed(3)}</td>
+          <td class="num">${sg > 0 ? sRate.toFixed(1) : '—'}</td>`;
+        tb.appendChild(tr);
+      }
+      const note = mode === 'base' ? ' · untrained synthetic benchmark weights' : ' · trained pure C++20 (Wave 2.1 MeanFlow + SVDQuant8)';
+      $('canvasCap').textContent = `${modelName} · ${prof.output_w}×${prof.output_h} (${prof.latent_w}×${prof.latent_h} latent) · ${prof.threads_used} thread(s)${note}`;
+    }
+
+    async function runGenerate() {
+      try {
+        await ensureModelLoaded();
+        $('genBtn').disabled = true;
+        $('genBtn').textContent = 'Generating on CPU Wasm...';
+        const prompt = $('promptInput').value.trim();
+        const threads = Number($('threadSel').value);
+        const steps = Number($('stepsSel').value);
+        const seed = Number($('seedInput').value) || 42;
+        const flags = mode === 'scene' ? 8 : 0;
+        const guidance = mode === 'scene' ? 1.0 : 5.0;
+
+        const res = await engine.generate({ prompt, steps, cfgPasses: 1, guidance, seed, threads, flags });
+        const canvas = $('outCanvas');
+        canvas.width = res.w; canvas.height = res.h;
+        canvas.className = res.w >= 256 ? 'smooth' : '';
+        const ctx = canvas.getContext('2d');
+        ctx.putImageData(new ImageData(res.rgba, res.w, res.h), 0, 0);
+        renderProfile(res.prof, engine.loadedModel);
+        window.__lastBt2iResult = { model: engine.loadedModel, w: res.w, h: res.h, total_us: res.prof.total_us, peak_arena_bytes: res.prof.peak_arena_bytes, threads: res.prof.threads_used, wasm: engine.wasmFile };
+        log(`Generated ${res.w}×${res.h} in ${(res.prof.total_us / 1000).toFixed(1)} ms (${res.prof.threads_used}T)`);
+      } catch (e) {
+        log(`ERROR: ${e.message}`);
+        console.error(e);
+      } finally {
+        $('genBtn').disabled = false;
+        $('genBtn').textContent = 'Generate on CPU (Wasm)';
+      }
+    }
+
+    async function runCompare() {
+      if (mode !== 'scene') {
+        if (location.hostname.endsWith('github.io')) {
+          return runGenerate();
+        }
+        $('precisionSel').value = $('precisionSel').value === 'ternary' ? 'w8a7' : 'ternary';
+        return runGenerate();
+      }
+      const order = ['fp32', 'w8a7', 'ternary'];
+      for (const p of order) {
+        $('precisionSel').value = p;
+        await runGenerate();
+      }
+    }
+
+    function downloadPng() {
+      const canvas = $('outCanvas');
+      const a = document.createElement('a');
+      const seed = Number($('seedInput').value) || 42;
+      a.download = `bt2i_${mode}_${$('precisionSel').value}_${seed}.png`;
+      a.href = canvas.toDataURL('image/png');
+      a.click();
+    }
+
+    $('tabScene').onclick = () => {
+      mode = 'scene';
+      $('tabScene').classList.add('active'); $('tabBase').classList.remove('active');
+      $('presetWrap').style.display = 'flex';
+      $('vocabHint').style.display = 'block';
+      $('stepsSel').value = '2';
+      $('precisionSel').innerHTML = `
+        <option value="fp32">FP32 SIMD128</option>
+        <option value="w8a7">W8A7 Relaxed Dot</option>
+        <option value="ternary" selected>1.58-bit Ternary LUT</option>`;
+      $('compareBtn').disabled = false;
+      $('compareBtn').textContent = 'Compare FP32 vs W8A7 vs Ternary';
+      runGenerate();
+    };
+    $('tabBase').onclick = () => {
+      mode = 'base';
+      $('tabBase').classList.add('active'); $('tabScene').classList.remove('active');
+      $('presetWrap').style.display = 'none';
+      $('vocabHint').style.display = 'none';
+      $('stepsSel').value = '1';
+      $('promptInput').value = 'a serene mountain lake at golden sunset';
+      const onPages = location.hostname.endsWith('github.io');
+      $('precisionSel').innerHTML = onPages
+        ? `<option value="w8a7" disabled>W8A7 Relaxed Dot (148 MB · local only)</option>
+           <option value="ternary" selected>1.58-bit Ternary LUT (49 MB)</option>`
+        : `<option value="w8a7">W8A7 Relaxed Dot (148 MB)</option>
+           <option value="ternary" selected>1.58-bit Ternary LUT (49 MB)</option>`;
+      $('compareBtn').disabled = onPages;
+      $('compareBtn').textContent = onPages ? 'Ternary Hosted (49 MB)' : 'Switch W8A7 / Ternary & Run';
+      runGenerate();
+    };
+    document.querySelectorAll('.preset').forEach(btn => {
+      btn.onclick = () => { $('promptInput').value = btn.dataset.p; runGenerate(); };
+    });
+    $('genBtn').onclick = runGenerate;
+    $('compareBtn').onclick = runCompare;
+    $('downloadBtn').onclick = downloadPng;
+    $('precisionSel').onchange = () => { if (engine.module) runGenerate(); };
+
+    async function maybeEnableCoiServiceWorker() {
+      if (window.crossOriginIsolated) return false;
+      if (!('serviceWorker' in navigator)) return false;
+      const hostOk = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+      if (!hostOk) return false;
+      try {
+        if (sessionStorage.getItem('bt2i_coi_reloaded') === '1') return false;
+      } catch {
+        return false;
+      }
+
+      log('Enabling Cross-Origin Isolation service worker for 4-thread Wasm...');
+      try {
+        const reg = await Promise.race([
+          navigator.serviceWorker.register('./coi-serviceworker.js'),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('SW register timeout')), 1500)),
+        ]);
+
+        const readyToReload = () => {
+          try { sessionStorage.setItem('bt2i_coi_reloaded', '1'); } catch {}
+          location.reload();
+        };
+
+        if (reg.active && !navigator.serviceWorker.controller) {
+          readyToReload();
+          return true;
+        }
+        if (navigator.serviceWorker.controller) {
+          readyToReload();
+          return true;
+        }
+
+        const sw = reg.installing || reg.waiting;
+        if (sw) {
+          const activated = await new Promise((resolve) => {
+            const timer = setTimeout(() => resolve(false), 1500);
+            const check = () => {
+              if (sw.state === 'activated' || navigator.serviceWorker.controller) {
+                clearTimeout(timer);
+                resolve(true);
+              }
+            };
+            sw.addEventListener('statechange', check);
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+              clearTimeout(timer);
+              resolve(true);
+            }, { once: true });
+            check();
+          });
+          if (activated) {
+            readyToReload();
+            return true;
+          }
+        }
+      } catch (e) {
+        log(`COI service worker skipped (${e.message}); using 1T SIMD128 fallback.`);
+      }
+      return false;
+    }
+
+    (async () => {
+      try {
+        if (await maybeEnableCoiServiceWorker()) return;
+        await engine.init(log);
+        updateBadges();
+        $('genBtn').disabled = false;
+        $('compareBtn').disabled = false;
+        $('downloadBtn').disabled = false;
+        $('genBtn').textContent = 'Generate on CPU (Wasm)';
+        window.__bt2iReady = true;
+        await runGenerate();
+      } catch (e) {
+        log(`INIT ERROR: ${e.message}`);
+        console.error(e);
+      }
+    })();
+  </script>
+</body>
+</html>
