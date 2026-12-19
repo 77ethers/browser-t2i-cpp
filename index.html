@@ -148,6 +148,64 @@
         <textarea id="promptInput">sunset sky bright sun left dark ocean sailboat</textarea>
       </label>
 
+      <div id="smartMapRow" style="display:flex;flex-direction:column;gap:5px;margin-top:-6px;">
+        <label style="flex-direction:row;align-items:center;gap:7px;font-size:11px;cursor:pointer;color:var(--muted);">
+          <input id="smartMapChk" type="checkbox" checked style="margin:0;accent-color:var(--accent);" />
+          <span>Map free-text prompt to trained 720-scene vocab</span>
+        </label>
+        <div id="mappedReadout" style="font-size:11px;font-family:var(--mono);color:var(--accent);background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:5px 8px;word-break:break-word;">
+          → Wasm prompt: "sunset sky bright sun left dark ocean sailboat"
+        </div>
+      </div>
+
+      <div id="slotBuilder" style="display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);font-weight:600;">5-Slot Scene Builder</span>
+          <button id="randBtn" type="button" class="preset" style="color:var(--text);border-color:var(--border);">🎲 Random Scene</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <label style="font-size:11px;">Sky
+            <select id="slotSky" style="padding:6px 8px;font-size:11px;">
+              <option value="blue sky">blue sky</option>
+              <option value="sunset sky" selected>sunset sky</option>
+              <option value="night sky">night sky</option>
+              <option value="purple twilight">purple twilight</option>
+              <option value="golden dawn">golden dawn</option>
+            </select>
+          </label>
+          <label style="font-size:11px;">Celestial
+            <select id="slotCel" style="padding:6px 8px;font-size:11px;">
+              <option value="bright sun" selected>bright sun</option>
+              <option value="white moon">white moon</option>
+              <option value="golden star">golden star</option>
+            </select>
+          </label>
+          <label style="font-size:11px;">Position
+            <select id="slotPos" style="padding:6px 8px;font-size:11px;">
+              <option value="left" selected>left</option>
+              <option value="center">center</option>
+              <option value="right">right</option>
+            </select>
+          </label>
+          <label style="font-size:11px;">Terrain
+            <select id="slotTer" style="padding:6px 8px;font-size:11px;">
+              <option value="dark ocean" selected>dark ocean</option>
+              <option value="green hills">green hills</option>
+              <option value="snowy mountains">snowy mountains</option>
+              <option value="desert dunes">desert dunes</option>
+            </select>
+          </label>
+        </div>
+        <label style="font-size:11px;">Foreground Object
+          <select id="slotObj" style="padding:6px 8px;font-size:11px;">
+            <option value="pine tree">pine tree</option>
+            <option value="red house">red house</option>
+            <option value="sailboat" selected>sailboat</option>
+            <option value="lighthouse">lighthouse</option>
+          </select>
+        </label>
+      </div>
+
       <div id="presetWrap" class="presets">
         <button class="preset" data-p="sunset sky bright sun left dark ocean sailboat">sunset + sailboat</button>
         <button class="preset" data-p="night sky white moon right green hills pine tree">night + moon + pine</button>
@@ -332,12 +390,82 @@
       $('canvasCap').textContent = `${modelName} · ${prof.output_w}×${prof.output_h} (${prof.latent_w}×${prof.latent_h} latent) · ${prof.threads_used} thread(s)${note}`;
     }
 
+    const SCENE_SLOTS = {
+      sky: ['blue sky', 'sunset sky', 'night sky', 'purple twilight', 'golden dawn'],
+      cel: ['bright sun', 'white moon', 'golden star'],
+      pos: ['left', 'center', 'right'],
+      ter: ['dark ocean', 'green hills', 'snowy mountains', 'desert dunes'],
+      obj: ['pine tree', 'red house', 'sailboat', 'lighthouse'],
+    };
+
+    function parseScenePrompt(raw) {
+      const tokens = (raw || '').toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
+      const set = new Set(tokens);
+      const has = (...words) => words.some((w) => set.has(w));
+
+      let cel = 'bright sun';
+      if (has('moon', 'lunar', 'crescent')) cel = 'white moon';
+      else if (has('sun', 'sunshine', 'solar')) cel = 'bright sun';
+      else if (has('star', 'stars', 'starry')) cel = 'golden star';
+
+      let sky = 'blue sky';
+      if (has('sunset', 'dusk', 'orange')) sky = 'sunset sky';
+      else if (has('twilight', 'purple', 'violet', 'evening')) sky = 'purple twilight';
+      else if (has('dawn', 'sunrise', 'morning')) sky = 'golden dawn';
+      else if (has('night', 'midnight', 'starry')) sky = 'night sky';
+      else if (has('blue', 'day', 'daytime', 'clear', 'sunny')) sky = 'blue sky';
+      else if (has('stars')) sky = 'night sky';
+      else if (cel === 'white moon' || cel === 'golden star') sky = 'night sky';
+
+      let pos = 'center';
+      if (has('left', 'west')) pos = 'left';
+      else if (has('right', 'east')) pos = 'right';
+
+      let ter = 'green hills';
+      if (has('ocean', 'sea', 'water', 'lake', 'waves', 'river')) ter = 'dark ocean';
+      else if (has('mountain', 'mountains', 'snow', 'snowy', 'peak', 'peaks', 'alps')) ter = 'snowy mountains';
+      else if (has('desert', 'dune', 'dunes', 'sand', 'sandy')) ter = 'desert dunes';
+      else if (has('hill', 'hills', 'green', 'grass', 'meadow', 'valley', 'field')) ter = 'green hills';
+      else if (has('sailboat', 'boat', 'ship', 'lighthouse')) ter = 'dark ocean';
+
+      let obj = ter === 'dark ocean' ? 'sailboat' : 'pine tree';
+      if (has('sailboat', 'boat', 'ship', 'sail', 'yacht')) obj = 'sailboat';
+      else if (has('lighthouse', 'beacon', 'tower')) obj = 'lighthouse';
+      else if (has('house', 'cabin', 'cottage', 'home', 'hut')) obj = 'red house';
+      else if (has('pine', 'tree', 'trees', 'forest', 'evergreen')) obj = 'pine tree';
+      else if (has('red') && !has('sunset')) obj = 'red house';
+
+      return { sky, cel, pos, ter, obj, prompt: `${sky} ${cel} ${pos} ${ter} ${obj}` };
+    }
+    window.__parseScenePrompt = parseScenePrompt;
+
+    function syncSlotsFromParsed(parsed) {
+      $('slotSky').value = parsed.sky;
+      $('slotCel').value = parsed.cel;
+      $('slotPos').value = parsed.pos;
+      $('slotTer').value = parsed.ter;
+      $('slotObj').value = parsed.obj;
+    }
+
+    function resolveScenePrompt() {
+      const raw = $('promptInput').value.trim();
+      if (mode !== 'scene') return raw;
+      if ($('smartMapChk').checked) {
+        const parsed = parseScenePrompt(raw);
+        syncSlotsFromParsed(parsed);
+        $('mappedReadout').textContent = `→ Wasm prompt: "${parsed.prompt}"`;
+        return parsed.prompt;
+      }
+      $('mappedReadout').textContent = '→ Raw tokens (unmapped)';
+      return raw;
+    }
+
     async function runGenerate() {
       try {
         await ensureModelLoaded();
         $('genBtn').disabled = true;
         $('genBtn').textContent = 'Generating on CPU Wasm...';
-        const prompt = $('promptInput').value.trim();
+        const prompt = resolveScenePrompt();
         const threads = Number($('threadSel').value);
         const steps = Number($('stepsSel').value);
         const seed = Number($('seedInput').value) || 42;
@@ -351,8 +479,8 @@
         const ctx = canvas.getContext('2d');
         ctx.putImageData(new ImageData(res.rgba, res.w, res.h), 0, 0);
         renderProfile(res.prof, engine.loadedModel);
-        window.__lastBt2iResult = { model: engine.loadedModel, w: res.w, h: res.h, total_us: res.prof.total_us, peak_arena_bytes: res.prof.peak_arena_bytes, threads: res.prof.threads_used, wasm: engine.wasmFile };
-        log(`Generated ${res.w}×${res.h} in ${(res.prof.total_us / 1000).toFixed(1)} ms (${res.prof.threads_used}T)`);
+        window.__lastBt2iResult = { model: engine.loadedModel, w: res.w, h: res.h, total_us: res.prof.total_us, peak_arena_bytes: res.prof.peak_arena_bytes, threads: res.prof.threads_used, wasm: engine.wasmFile, prompt };
+        log(`Generated ${res.w}×${res.h} in ${(res.prof.total_us / 1000).toFixed(1)} ms (${res.prof.threads_used}T, seed=${seed}) — "${prompt}"`);
       } catch (e) {
         log(`ERROR: ${e.message}`);
         console.error(e);
@@ -386,11 +514,31 @@
       a.click();
     }
 
+    function applySlotsAndGenerate() {
+      const prompt = `${$('slotSky').value} ${$('slotCel').value} ${$('slotPos').value} ${$('slotTer').value} ${$('slotObj').value}`;
+      $('promptInput').value = prompt;
+      resolveScenePrompt();
+      if (engine.module) runGenerate();
+    }
+
+    function pickRandomScene() {
+      const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+      $('slotSky').value = pick(SCENE_SLOTS.sky);
+      $('slotCel').value = pick(SCENE_SLOTS.cel);
+      $('slotPos').value = pick(SCENE_SLOTS.pos);
+      $('slotTer').value = pick(SCENE_SLOTS.ter);
+      $('slotObj').value = pick(SCENE_SLOTS.obj);
+      $('seedInput').value = String(1 + Math.floor(Math.random() * 99999));
+      applySlotsAndGenerate();
+    }
+
     $('tabScene').onclick = () => {
       mode = 'scene';
       $('tabScene').classList.add('active'); $('tabBase').classList.remove('active');
       $('presetWrap').style.display = 'flex';
       $('vocabHint').style.display = 'block';
+      $('slotBuilder').style.display = 'flex';
+      $('smartMapRow').style.display = 'flex';
       $('stepsSel').value = '2';
       $('precisionSel').innerHTML = `
         <option value="fp32">FP32 SIMD128</option>
@@ -405,6 +553,8 @@
       $('tabBase').classList.add('active'); $('tabScene').classList.remove('active');
       $('presetWrap').style.display = 'none';
       $('vocabHint').style.display = 'none';
+      $('slotBuilder').style.display = 'none';
+      $('smartMapRow').style.display = 'none';
       $('stepsSel').value = '1';
       $('promptInput').value = 'a serene mountain lake at golden sunset';
       const onPages = location.hostname.endsWith('github.io');
@@ -418,7 +568,20 @@
       runGenerate();
     };
     document.querySelectorAll('.preset').forEach(btn => {
-      btn.onclick = () => { $('promptInput').value = btn.dataset.p; runGenerate(); };
+      if (btn.id === 'randBtn') return;
+      btn.onclick = () => { $('promptInput').value = btn.dataset.p; resolveScenePrompt(); runGenerate(); };
+    });
+    ['slotSky', 'slotCel', 'slotPos', 'slotTer', 'slotObj'].forEach(id => {
+      $(id).onchange = applySlotsAndGenerate;
+    });
+    $('randBtn').onclick = pickRandomScene;
+    $('smartMapChk').onchange = () => { resolveScenePrompt(); if (engine.module) runGenerate(); };
+    $('promptInput').addEventListener('input', () => { if (mode === 'scene') resolveScenePrompt(); });
+    $('promptInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        if (engine.module) runGenerate();
+      }
     });
     $('genBtn').onclick = runGenerate;
     $('compareBtn').onclick = runCompare;
